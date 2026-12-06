@@ -31,7 +31,7 @@ function Get-SpotifyLocations {
 }
 function Get-SpotifyVersionInfo {
     $candidates = @((Join-Path $env:APPDATA 'Spotify\Spotify.exe'),(Join-Path $env:LOCALAPPDATA 'Spotify\Spotify.exe'),(Join-Path $env:LOCALAPPDATA 'Programs\Spotify\Spotify.exe'),(Join-Path $env:ProgramFiles 'Spotify\Spotify.exe'))
-    if (\${env:ProgramFiles(x86)}) { $candidates += Join-Path \${env:ProgramFiles(x86)} 'Spotify\Spotify.exe' }
+    if (${env:ProgramFiles(x86)}) { $candidates += Join-Path ${env:ProgramFiles(x86)} 'Spotify\Spotify.exe' }
     $found = foreach ($path in ($candidates | Select-Object -Unique)) {
         if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
             try {
