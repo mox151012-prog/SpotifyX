@@ -28,6 +28,14 @@ Read-only audit:
 .\SpotifyX.ps1 -Mode Audit
 ```
 
+Inspect Spotify executable versions in common install paths (offline, read-only):
+
+```powershell
+.\SpotifyX.ps1 -Mode Compatibility
+```
+
+This reports detected executable version metadata only; it does not claim a patch is compatible.
+
 Back up supported Spotify preferences (if found):
 
 ```powershell
@@ -83,6 +91,7 @@ This is a simple pattern check, not a substitute for a full security review or r
 ## Limitations
 
 - Backup currently covers only common `prefs` files when present.
+- Compatibility inspection detects executable version metadata in common install paths; it does not yet validate or apply UI patches.
 - Spotify installation discovery is informational; it does not modify the installation.
 - No signed installer or release package is published yet.
 - The scripts have not yet been runtime-tested on your PC. Review before running.
