@@ -36,13 +36,43 @@ function Get-SpotifyVersionInfo {
         if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
             try {
                 $item=Get-Item -LiteralPath $path
-                [pscustomobject]@{Path=$item.FullName;FileVersion=$item.VersionInfo.FileVersion;ProductVersion=$item.VersionInfo.ProductVersion;Length=$item.Length;LastWriteTimeUtc=$item.LastWriteTimeUtc.ToString('o')}
+                [pscustomobject]@{Path=$item.FullName;FileVersion=$item.VersionInfo.FileVersion;ProductVersion=$item.VersionInfo.ProductVersion;Length=$item.Length;LastWriteTimeUtc=$item.LastWriteTimeUtc.ToString('o');InstallType='Desktop executable'}
             } catch {
-                [pscustomobject]@{Path=$path;FileVersion=$null;ProductVersion=$null;Length=$null;LastWriteTimeUtc=$null;InspectionError=$_.Exception.Message}
+                [pscustomobject]@{Path=$path;FileVersion=$null;ProductVersion=$null;Length=$null;LastWriteTimeUtc=$null;InstallType='Desktop executable';InspectionError=$_.Exception.Message}
             }
         }
     }
-    [pscustomobject]@{ExecutablesFound=@($found);Compatibility=$(if (@($found).Count -gt 0) {'Detected - no patch compatibility is asserted'} else {'Not detected in common install paths'});PatchSupport='Not implemented; SpotifyX has not modified Spotify application files.'}
+
+    # Microsoft Store package metadata is queried locally through the Windows
+    # Appx cmdlet. This does not inspect or modify protected application files.
+    $storePackages = @()
+    if (Get-Command -Name Get-AppxPackage -ErrorAction SilentlyContinue) {
+        try {
+            $storePackages = @(Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction Stop | ForEach-Object {
+                [pscustomobject]@{
+                    PackageName=$_.Name
+                    Version=[string]$_.Version
+                    Status=[string]$_.Status
+                    InstallLocation=$_.InstallLocation
+                    InstallType='Microsoft Store package'
+                }
+            })
+        } catch {
+            $storePackages = @()
+        }
+    }
+
+    $compatibility = if (@($found).Count -gt 0 -or @($storePackages).Count -gt 0) {
+        'Installation detected - compatibility not fully verified'
+    } else {
+        'Not detected in common desktop or Microsoft Store install locations'
+    }
+    [pscustomobject]@{
+        ExecutablesFound=@($found)
+        StorePackagesFound=@($storePackages)
+        Compatibility=$compatibility
+        PatchSupport='Not implemented; SpotifyX has not modified Spotify application files.'
+    }
 }
 function Invoke-Compatibility {
     Ensure-Directories
