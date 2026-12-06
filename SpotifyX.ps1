@@ -143,6 +143,17 @@ function Invoke-Restore {
 
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     foreach ($entry in $manifest.Files) {
+        $allowedTargets = @(
+            (Join-Path $env:APPDATA 'Spotify\prefs'),
+            (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
+        )
+        if ($entry.OriginalPath -notin $allowedTargets) {
+            throw "Backup manifest contains an unsupported restore destination: $($entry.OriginalPath)"
+        }
+        if ($entry.BackupFile -notin @('Roaming-prefs','Local-prefs')) {
+            throw "Backup manifest contains an unsupported backup filename: $($entry.BackupFile)"
+        }
+
         $source = Join-Path $folder $entry.BackupFile
         if (-not (Test-Path -LiteralPath $source)) { throw "Backup file missing: $source" }
         if ((Get-Hash $source) -ne $entry.SHA256) { throw "Hash mismatch; refusing to restore: $source" }
@@ -152,9 +163,10 @@ function Invoke-Restore {
             New-Item -ItemType Directory -Path $parent -Force | Out-Null
         }
         if (Test-Path -LiteralPath $entry.OriginalPath) {
-            $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
             New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
-            Copy-Item -LiteralPath $entry.OriginalPath -Destination (Join-Path $safetyDir (Split-Path -Leaf $entry.OriginalPath))
+            $safetyName = if ($entry.OriginalPath -like (Join-Path $env:APPDATA '*')) { 'Roaming-prefs' } else { 'Local-prefs' }
+            Copy-Item -LiteralPath $entry.OriginalPath -Destination (Join-Path $safetyDir $safetyName)
         }
         Copy-Item -LiteralPath $source -Destination $entry.OriginalPath -Force
         Write-Host "Restored: $($entry.OriginalPath)"
