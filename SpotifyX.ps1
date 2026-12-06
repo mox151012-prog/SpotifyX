@@ -262,7 +262,8 @@ function Invoke-Restore {
 }
 
 switch ($Mode) {
-    'Audit'      { Invoke-Audit }\n    'Compatibility' { Invoke-Compatibility }
+    'Audit'      { Invoke-Audit }
+    'Compatibility' { Invoke-Compatibility }
     'Backup'     { Invoke-Backup }
     'ListBackups'{ Invoke-ListBackups }
     'Restore'    { Invoke-Restore }
