@@ -24,8 +24,16 @@ try {
         throw ("PowerShell parse errors: " + ($parseErrors | Out-String))
     }
 
+    $localBeforeInspection = Get-FileHash -LiteralPath $localPrefs -Algorithm SHA256
+    $roamingBeforeInspection = Get-FileHash -LiteralPath $roamingPrefs -Algorithm SHA256
     & $scriptPath -Mode Audit | Out-Null
     & $scriptPath -Mode Compatibility | Out-Null
+    if ((Get-FileHash -LiteralPath $localPrefs -Algorithm SHA256).Hash -ne $localBeforeInspection.Hash) {
+        throw 'Read-only inspection changed the local preferences file.'
+    }
+    if ((Get-FileHash -LiteralPath $roamingPrefs -Algorithm SHA256).Hash -ne $roamingBeforeInspection.Hash) {
+        throw 'Read-only inspection changed the roaming preferences file.'
+    }
     $reports = Join-Path $env:LOCALAPPDATA 'SpotifyX\Reports'
     if (-not (Get-ChildItem -LiteralPath $reports -Filter 'compatibility-*.json')) {
         throw 'Compatibility inspection did not create a JSON report.'
