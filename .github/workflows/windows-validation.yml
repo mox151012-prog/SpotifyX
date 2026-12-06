@@ -1,0 +1,43 @@
+name: Windows PowerShell validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = @(
+            'SpotifyX.ps1',
+            'Install.ps1',
+            'Uninstall.ps1',
+            'tests/StaticSafety.Tests.ps1',
+            'tests/Integration.Tests.ps1'
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List
+              throw "Parse failed: $file"
+            }
+          }
+
+      - name: Run static safety checks
+        shell: pwsh
+        run: ./tests/StaticSafety.Tests.ps1
+
+      - name: Run backup and restore integration checks
+        shell: pwsh
+        run: ./tests/Integration.Tests.ps1
