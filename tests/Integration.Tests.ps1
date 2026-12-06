@@ -47,7 +47,10 @@ try {
     if (-not $auditFile) { throw 'Audit did not create a JSON report.' }
     $auditData = Get-Content -LiteralPath $auditFile.FullName -Raw | ConvertFrom-Json
     if (@($auditData.BackupableFiles | Where-Object { $_ -like '*SpotifyAB.SpotifyMusic*' }).Count -ne 3) { throw 'Audit did not discover all three Microsoft Store prefs files.' }
-    if (-not (Get-ChildItem -LiteralPath $reports -Filter 'compatibility-*.json')) { throw 'Compatibility inspection did not create a JSON report.' }
+    $compatibilityFile = Get-ChildItem -LiteralPath $reports -Filter 'compatibility-*.json' | Select-Object -First 1
+    if (-not $compatibilityFile) { throw 'Compatibility inspection did not create a JSON report.' }
+    $compatibilityData = Get-Content -LiteralPath $compatibilityFile.FullName -Raw | ConvertFrom-Json
+    if ($null -eq $compatibilityData.VersionInspection.StorePackagesFound) { throw 'Compatibility report did not include the Microsoft Store package detection field.' }
 
     & $scriptPath -Mode Backup | Out-Null
     $backupRoot = Join-Path $env:LOCALAPPDATA 'SpotifyX\Backups'
