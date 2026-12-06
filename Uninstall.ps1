@@ -22,6 +22,20 @@ if (Test-Path -LiteralPath $program) {
     Write-Host 'SpotifyX program folder was not present.'
 }
 
+$desktop = [Environment]::GetFolderPath('Desktop')
+$shortcutPath = Join-Path $desktop 'SpotifyX.lnk'
+if (Test-Path -LiteralPath $shortcutPath -PathType Leaf) {
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($shortcutPath)
+        if ($shortcut.TargetPath -eq (Join-Path $PSHOME 'powershell.exe') -and $shortcut.Arguments -like '*SpotifyX.Gui.ps1*') {
+            Remove-Item -LiteralPath $shortcutPath -Force
+        }
+    } catch {
+        Write-Warning ('Could not inspect the SpotifyX desktop shortcut: ' + $_.Exception.Message)
+    }
+}
+
 $data = Join-Path $env:LOCALAPPDATA 'SpotifyX'
 if ($RemoveLocalBackups) {
     if (Test-Path -LiteralPath $data) {
