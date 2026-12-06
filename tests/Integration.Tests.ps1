@@ -25,6 +25,11 @@ try {
     }
 
     & $scriptPath -Mode Audit | Out-Null
+    & $scriptPath -Mode Compatibility | Out-Null
+    $reports = Join-Path $env:LOCALAPPDATA 'SpotifyX\Reports'
+    if (-not (Get-ChildItem -LiteralPath $reports -Filter 'compatibility-*.json')) {
+        throw 'Compatibility inspection did not create a JSON report.'
+    }
     $reports = Join-Path $env:LOCALAPPDATA 'SpotifyX\Reports'
     if (-not (Get-ChildItem -LiteralPath $reports -Filter 'audit-*.json')) {
         throw 'Audit did not create a JSON report.'
