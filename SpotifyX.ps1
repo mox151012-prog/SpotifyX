@@ -169,11 +169,11 @@ function Invoke-Restore {
                 $replaceBackup=Join-Path $entry.Parent (".SpotifyX-replaced-" + [guid]::NewGuid().ToString('N') + ".tmp")
                 $entry | Add-Member -NotePropertyName ReplaceBackup -NotePropertyValue $replaceBackup
                 [System.IO.File]::Replace($entry.Stage,$entry.Destination,$replaceBackup)
-                if (Test-Path -LiteralPath $replaceBackup) {Remove-Item -LiteralPath $replaceBackup -Force}
             } else {
                 [System.IO.File]::Move($entry.Stage,$entry.Destination)
             }
             $committed.Add($entry)
+            if ($entry.ReplaceBackup -and (Test-Path -LiteralPath $entry.ReplaceBackup)) {Remove-Item -LiteralPath $entry.ReplaceBackup -Force -ErrorAction SilentlyContinue}
             Write-Host "Restored: $($entry.Destination)"
         }
         Write-Host 'Restore completed. Existing preferences were copied to the pre-restore safety backup.'
