@@ -142,13 +142,13 @@ function Invoke-Restore {
         foreach ($entry in $validated) {
             $stage=Join-Path $entry.Parent (".SpotifyX-stage-" + [guid]::NewGuid().ToString('N') + ".tmp")
             Copy-Item -LiteralPath $entry.Source -Destination $stage
+            $entry | Add-Member -NotePropertyName Stage -NotePropertyValue $stage
+            $staged.Add($entry)
             $stageInfo=Get-Item -LiteralPath $stage
             $sourceInfo=Get-Item -LiteralPath $entry.Source
             if ((Get-Hash $stage) -ne (Get-Hash $entry.Source) -or $stageInfo.Length -ne $sourceInfo.Length) {
                 throw "Staged restore verification failed for $($entry.Destination). No live preference files were changed."
             }
-            $entry | Add-Member -NotePropertyName Stage -NotePropertyValue $stage
-            $staged.Add($entry)
         }
 
         $existing=@($validated | Where-Object {$_.Existed})
