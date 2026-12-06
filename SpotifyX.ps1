@@ -107,7 +107,7 @@ function Invoke-ListBackups {
 }
 function Invoke-Restore {
     Ensure-Directories
-    if (-not $BackupId -or $BackupId -notmatch '^\\d{8}-\\d{6}-\\d{3}$') {throw 'Specify a valid -BackupId shown by -Mode ListBackups.'}
+    if (-not $BackupId -or $BackupId -notmatch '^\d{8}-\d{6}-\d{3}$') {throw 'Specify a valid -BackupId shown by -Mode ListBackups.'}
     $folder=Join-Path $BackupRoot $BackupId
     $manifestPath=Join-Path $folder 'manifest.json'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {throw "Backup manifest not found: $manifestPath"}
@@ -115,7 +115,7 @@ function Invoke-Restore {
     if ($manifest.Product -ne 'SpotifyX' -or $manifest.BackupId -ne $BackupId) {throw 'Backup manifest identity does not match the selected backup.'}
     $entries=@($manifest.Files)
     if ($entries.Count -lt 1 -or $entries.Count -gt 2) {throw 'Backup manifest must contain one or two supported preference files.'}
-    $allowedMap=@{'Roaming-prefs'=(Join-Path $env:APPDATA 'Spotify\\prefs');'Local-prefs'=(Join-Path $env:LOCALAPPDATA 'Spotify\\prefs')}
+    $allowedMap=@{'Roaming-prefs'=(Join-Path $env:APPDATA 'Spotify\prefs');'Local-prefs'=(Join-Path $env:LOCALAPPDATA 'Spotify\prefs')}
     $validated=[System.Collections.Generic.List[object]]::new()
     $seen=@{}
     foreach ($entry in $entries) {
