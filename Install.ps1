@@ -11,9 +11,11 @@ if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
 
 $programsRoot = Join-Path $env:LOCALAPPDATA 'Programs'
 $destination = Join-Path $programsRoot 'SpotifyX'
-$expected = [System.IO.Path]::GetFullPath($destination).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
-if ([System.IO.Path]::GetFullPath($destination).TrimEnd([System.IO.Path]::DirectorySeparatorChar) -ne $expected) {
-    throw 'Install destination validation failed.'
+if (Test-Path -LiteralPath $programsRoot) {
+    $parent = Get-Item -LiteralPath $programsRoot -Force
+    if (-not $parent.PSIsContainer -or (($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+        throw 'The Programs parent is not a normal directory. Refusing to write through it.'
+    }
 }
 if (Test-Path -LiteralPath $destination) {
     $existing = Get-Item -LiteralPath $destination -Force
