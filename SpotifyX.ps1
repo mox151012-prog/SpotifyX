@@ -61,8 +61,8 @@ function Get-SpotifyVersionInfo {
         (Join-Path $env:LOCALAPPDATA 'Programs\Spotify\Spotify.exe'),
         (Join-Path $env:ProgramFiles 'Spotify\Spotify.exe')
     )
-    if ($env:ProgramFiles(x86)) {
-        $candidates += Join-Path $env:ProgramFiles(x86) 'Spotify\Spotify.exe'
+    if (${env:ProgramFiles(x86)}) {
+        $candidates += Join-Path ${env:ProgramFiles(x86)} 'Spotify\Spotify.exe'
     }
 
     $found = foreach ($path in ($candidates | Select-Object -Unique)) {
