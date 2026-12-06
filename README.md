@@ -51,10 +51,10 @@ List backups:
 Restore a backup (close Spotify first):
 
 ```powershell
-.\SpotifyX.ps1 -Mode Restore -BackupId 20261206-120000
+.\SpotifyX.ps1 -Mode Restore -BackupId 20261206-120000-123
 ```
 
-Use the actual ID shown by `ListBackups`. Restore verifies the backup hash and makes a safety copy of the current destination before replacing it.
+Use the actual ID shown by `ListBackups`. Restore checks each backup file against its SHA-256 value in the local manifest and makes a safety copy of the current destination before replacing it. This detects payload corruption relative to that manifest; it is not a digital signature or protection against someone who can alter both the payload and manifest.
 
 Optional per-user installation:
 
