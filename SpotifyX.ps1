@@ -196,7 +196,159 @@ function Invoke-ListBackups {
 
 function Invoke-Restore {
     Ensure-Directories
-    if (-not $BackupId -or $BackupId -notmatch '^\d{8}-\d{6}-\d{3}) {
+    if (-not $BackupId -or $BackupId -notmatch '^\d{8}-\d{6}-\d{3}
+        throw 'Specify a valid -BackupId shown by -Mode ListBackups.'
+    }
+    $folder = Join-Path $BackupRoot $BackupId
+    $manifestPath = Join-Path $folder 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Backup manifest not found: $manifestPath" }
+
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $entries = @($manifest.Files)
+    if ($entries.Count -lt 1 -or $entries.Count -gt 2) {
+        throw 'Backup manifest must contain one or two supported preference files.'
+    }
+
+    $allowedMap = @{
+        'Roaming-prefs' = (Join-Path $env:APPDATA 'Spotify\prefs')
+        'Local-prefs'   = (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
+    }
+    $validated = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+
+    # Preflight every entry before changing any live file. This prevents partial restores.
+    foreach ($entry in $entries) {
+        if (-not $entry.BackupFile -or -not $allowedMap.ContainsKey([string]$entry.BackupFile)) {
+            throw 'Backup manifest contains an unsupported backup filename.'
+        }
+        if ($entry.OriginalPath -ne $allowedMap[[string]$entry.BackupFile]) {
+            throw "Backup manifest contains an unsupported restore destination for $($entry.BackupFile)."
+        }
+        if ($seen.ContainsKey([string]$entry.BackupFile)) {
+            throw "Backup manifest contains a duplicate entry: $($entry.BackupFile)"
+        }
+        $seen[[string]$entry.BackupFile] = $true
+
+        $source = Join-Path $folder ([string]$entry.BackupFile)
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Backup file missing: $source"
+        }
+        if ((Get-Hash $source) -ne $entry.SHA256) {
+            throw "Hash mismatch; refusing to restore: $source"
+        }
+        $validated.Add([pscustomobject]@{
+            Source = $source
+            Destination = [string]$entry.OriginalPath
+            BackupFile = [string]$entry.BackupFile
+        })
+    }
+
+    foreach ($entry in $validated) {
+        $parent = Split-Path -Parent $entry.Destination
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+    }
+
+    $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $existing = @($validated | Where-Object { Test-Path -LiteralPath $_.Destination -PathType Leaf })
+    if ($existing.Count -gt 0) {
+        New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
+        foreach ($entry in $existing) {
+            Copy-Item -LiteralPath $entry.Destination -Destination (Join-Path $safetyDir $entry.BackupFile)
+        }
+    }
+
+    foreach ($entry in $validated) {
+        Copy-Item -LiteralPath $entry.Source -Destination $entry.Destination -Force
+        Write-Host "Restored: $($entry.Destination)"
+    }
+}
+
+switch ($Mode) {
+    'Audit'      { Invoke-Audit }
+    'Compatibility' { Invoke-Compatibility }
+    'Backup'     { Invoke-Backup }
+    'ListBackups'{ Invoke-ListBackups }
+    'Restore'    { Invoke-Restore }
+}
+) {
+        throw 'Specify a valid -BackupId shown by -Mode ListBackups.'
+    }
+    $folder = Join-Path $BackupRoot $BackupId
+    $manifestPath = Join-Path $folder 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Backup manifest not found: $manifestPath" }
+
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $entries = @($manifest.Files)
+    if ($entries.Count -lt 1 -or $entries.Count -gt 2) {
+        throw 'Backup manifest must contain one or two supported preference files.'
+    }
+
+    $allowedMap = @{
+        'Roaming-prefs' = (Join-Path $env:APPDATA 'Spotify\prefs')
+        'Local-prefs'   = (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
+    }
+    $validated = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+
+    # Preflight every entry before changing any live file. This prevents partial restores.
+    foreach ($entry in $entries) {
+        if (-not $entry.BackupFile -or -not $allowedMap.ContainsKey([string]$entry.BackupFile)) {
+            throw 'Backup manifest contains an unsupported backup filename.'
+        }
+        if ($entry.OriginalPath -ne $allowedMap[[string]$entry.BackupFile]) {
+            throw "Backup manifest contains an unsupported restore destination for $($entry.BackupFile)."
+        }
+        if ($seen.ContainsKey([string]$entry.BackupFile)) {
+            throw "Backup manifest contains a duplicate entry: $($entry.BackupFile)"
+        }
+        $seen[[string]$entry.BackupFile] = $true
+
+        $source = Join-Path $folder ([string]$entry.BackupFile)
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Backup file missing: $source"
+        }
+        if ((Get-Hash $source) -ne $entry.SHA256) {
+            throw "Hash mismatch; refusing to restore: $source"
+        }
+        $validated.Add([pscustomobject]@{
+            Source = $source
+            Destination = [string]$entry.OriginalPath
+            BackupFile = [string]$entry.BackupFile
+        })
+    }
+
+    foreach ($entry in $validated) {
+        $parent = Split-Path -Parent $entry.Destination
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+    }
+
+    $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $existing = @($validated | Where-Object { Test-Path -LiteralPath $_.Destination -PathType Leaf })
+    if ($existing.Count -gt 0) {
+        New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
+        foreach ($entry in $existing) {
+            Copy-Item -LiteralPath $entry.Destination -Destination (Join-Path $safetyDir $entry.BackupFile)
+        }
+    }
+
+    foreach ($entry in $validated) {
+        Copy-Item -LiteralPath $entry.Source -Destination $entry.Destination -Force
+        Write-Host "Restored: $($entry.Destination)"
+    }
+}
+
+switch ($Mode) {
+    'Audit'      { Invoke-Audit }
+    'Compatibility' { Invoke-Compatibility }
+    'Backup'     { Invoke-Backup }
+    'ListBackups'{ Invoke-ListBackups }
+    'Restore'    { Invoke-Restore }
+}
+) {
         throw 'Specify a valid -BackupId shown by -Mode ListBackups.'
     }
     $folder = Join-Path $BackupRoot $BackupId
