@@ -1,21 +1,37 @@
-# Lightweight static safety checks; run from the repository root.
+# Static guardrails for shipped PowerShell scripts.
 $ErrorActionPreference = 'Stop'
-$script = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\SpotifyX.ps1') -Raw
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$productionScripts = @(
+    (Join-Path $repoRoot 'SpotifyX.ps1'),
+    (Join-Path $repoRoot 'Install.ps1'),
+    (Join-Path $repoRoot 'Uninstall.ps1')
+)
 
 $forbidden = @(
     'Invoke-Expression',
     'Add-MpPreference',
     'Set-MpPreference',
+    'Invoke-WebRequest',
+    'Invoke-RestMethod',
+    'Start-BitsTransfer',
+    'DownloadString',
+    'DownloadFile',
     'Authorization',
     'Bearer ',
-    'Invoke-WebRequest',
-    'Start-BitsTransfer'
+    'Start-Process'
 )
 
-foreach ($term in $forbidden) {
-    if ($script.Contains($term)) {
-        throw "Unexpected risky pattern found in SpotifyX.ps1: $term"
+foreach ($path in $productionScripts) {
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "Required production script missing: $path"
+    }
+
+    $content = Get-Content -LiteralPath $path -Raw
+    foreach ($term in $forbidden) {
+        if ($content.Contains($term)) {
+            throw "Unexpected risky pattern '$term' found in $path"
+        }
     }
 }
 
-Write-Host 'Static safety checks passed.'
+Write-Host 'Static safety checks passed for all shipped PowerShell scripts.'
