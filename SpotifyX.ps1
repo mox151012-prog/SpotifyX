@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Audit','Backup','ListBackups','Restore')]
+    [ValidateSet('Audit','Compatibility','Backup','ListBackups','Restore')]
     [string]$Mode = 'Audit',
     [string]$BackupId
 )
@@ -52,6 +52,64 @@ function Get-SpotifyLocations {
         UserDataCandidates = @($found)
         InstallCandidates = @($installs)
     }
+}
+
+function Get-SpotifyVersionInfo {
+    $candidates = @(
+        (Join-Path $env:APPDATA 'Spotify\Spotify.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Spotify\Spotify.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Spotify\Spotify.exe'),
+        (Join-Path $env:ProgramFiles 'Spotify\Spotify.exe')
+    )
+    if ($env:ProgramFiles(x86)) {
+        $candidates += Join-Path $env:ProgramFiles(x86) 'Spotify\Spotify.exe'
+    }
+
+    $found = foreach ($path in ($candidates | Select-Object -Unique)) {
+        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            try {
+                $item = Get-Item -LiteralPath $path
+                [pscustomobject]@{
+                    Path = $item.FullName
+                    FileVersion = $item.VersionInfo.FileVersion
+                    ProductVersion = $item.VersionInfo.ProductVersion
+                    Length = $item.Length
+                    LastWriteTimeUtc = $item.LastWriteTimeUtc.ToString('o')
+                }
+            } catch {
+                [pscustomobject]@{
+                    Path = $path
+                    FileVersion = $null
+                    ProductVersion = $null
+                    Length = $null
+                    LastWriteTimeUtc = $null
+                    InspectionError = $_.Exception.Message
+                }
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        ExecutablesFound = @($found)
+        Compatibility = if (@($found).Count -gt 0) { 'Detected - no patch compatibility is asserted' } else { 'Not detected in common install paths' }
+        PatchSupport = 'Not implemented; SpotifyX has not modified Spotify application files.'
+    }
+}
+
+function Invoke-Compatibility {
+    Ensure-Directories
+    $info = Get-SpotifyVersionInfo
+    $report = [pscustomobject]@{
+        Product = 'SpotifyX'
+        GeneratedUtc = [DateTime]::UtcNow.ToString('o')
+        VersionInspection = $info
+        NetworkAccess = 'None'
+        ChangesMade = $false
+    }
+    $file = Join-Path $ReportRoot ("compatibility-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file -Encoding UTF8
+    $report | Format-List
+    Write-Host "Compatibility report saved to: $file"
 }
 
 function Get-BackupFiles {
@@ -204,7 +262,7 @@ function Invoke-Restore {
 }
 
 switch ($Mode) {
-    'Audit'      { Invoke-Audit }
+    'Audit'      { Invoke-Audit }\n    'Compatibility' { Invoke-Compatibility }
     'Backup'     { Invoke-Backup }
     'ListBackups'{ Invoke-ListBackups }
     'Restore'    { Invoke-Restore }
