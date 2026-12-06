@@ -142,34 +142,64 @@ function Invoke-Restore {
     if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Backup manifest not found: $manifestPath" }
 
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    foreach ($entry in $manifest.Files) {
-        $allowedTargets = @(
-            (Join-Path $env:APPDATA 'Spotify\prefs'),
-            (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
-        )
-        if ($entry.OriginalPath -notin $allowedTargets) {
-            throw "Backup manifest contains an unsupported restore destination: $($entry.OriginalPath)"
-        }
-        if ($entry.BackupFile -notin @('Roaming-prefs','Local-prefs')) {
-            throw "Backup manifest contains an unsupported backup filename: $($entry.BackupFile)"
-        }
+    $entries = @($manifest.Files)
+    if ($entries.Count -lt 1 -or $entries.Count -gt 2) {
+        throw 'Backup manifest must contain one or two supported preference files.'
+    }
 
-        $source = Join-Path $folder $entry.BackupFile
-        if (-not (Test-Path -LiteralPath $source)) { throw "Backup file missing: $source" }
-        if ((Get-Hash $source) -ne $entry.SHA256) { throw "Hash mismatch; refusing to restore: $source" }
+    $allowedMap = @{
+        'Roaming-prefs' = (Join-Path $env:APPDATA 'Spotify\prefs')
+        'Local-prefs'   = (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
+    }
+    $validated = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
 
-        $parent = Split-Path -Parent $entry.OriginalPath
+    # Preflight every entry before changing any live file. This prevents partial restores.
+    foreach ($entry in $entries) {
+        if (-not $entry.BackupFile -or -not $allowedMap.ContainsKey([string]$entry.BackupFile)) {
+            throw 'Backup manifest contains an unsupported backup filename.'
+        }
+        if ($entry.OriginalPath -ne $allowedMap[[string]$entry.BackupFile]) {
+            throw "Backup manifest contains an unsupported restore destination for $($entry.BackupFile)."
+        }
+        if ($seen.ContainsKey([string]$entry.BackupFile)) {
+            throw "Backup manifest contains a duplicate entry: $($entry.BackupFile)"
+        }
+        $seen[[string]$entry.BackupFile] = $true
+
+        $source = Join-Path $folder ([string]$entry.BackupFile)
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Backup file missing: $source"
+        }
+        if ((Get-Hash $source) -ne $entry.SHA256) {
+            throw "Hash mismatch; refusing to restore: $source"
+        }
+        $validated.Add([pscustomobject]@{
+            Source = $source
+            Destination = [string]$entry.OriginalPath
+            BackupFile = [string]$entry.BackupFile
+        })
+    }
+
+    foreach ($entry in $validated) {
+        $parent = Split-Path -Parent $entry.Destination
         if (-not (Test-Path -LiteralPath $parent)) {
             New-Item -ItemType Directory -Path $parent -Force | Out-Null
         }
-        if (Test-Path -LiteralPath $entry.OriginalPath) {
-            $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-            New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
-            $safetyName = if ($entry.OriginalPath -like (Join-Path $env:APPDATA '*')) { 'Roaming-prefs' } else { 'Local-prefs' }
-            Copy-Item -LiteralPath $entry.OriginalPath -Destination (Join-Path $safetyDir $safetyName)
+    }
+
+    $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $existing = @($validated | Where-Object { Test-Path -LiteralPath $_.Destination -PathType Leaf })
+    if ($existing.Count -gt 0) {
+        New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
+        foreach ($entry in $existing) {
+            Copy-Item -LiteralPath $entry.Destination -Destination (Join-Path $safetyDir $entry.BackupFile)
         }
-        Copy-Item -LiteralPath $source -Destination $entry.OriginalPath -Force
-        Write-Host "Restored: $($entry.OriginalPath)"
+    }
+
+    foreach ($entry in $validated) {
+        Copy-Item -LiteralPath $entry.Source -Destination $entry.Destination -Force
+        Write-Host "Restored: $($entry.Destination)"
     }
 }
 
