@@ -29,13 +29,13 @@ Read-only audit:
 .\SpotifyX.ps1 -Mode Audit
 ```
 
-Inspect Spotify executable versions in common install paths (offline, read-only):
+Inspect Spotify desktop executable metadata and Microsoft Store package metadata (offline, read-only):
 
 ```powershell
 .\SpotifyX.ps1 -Mode Compatibility
 ```
 
-This reports detected executable version metadata only; it does not claim a patch is compatible.
+This reports detected desktop executable and/or Microsoft Store package metadata. Detection does not establish patch compatibility; SpotifyX does not implement or apply patches.
 
 Back up supported Spotify preferences (if found):
 
@@ -92,7 +92,7 @@ This is a simple pattern check, not a substitute for a full security review or r
 ## Limitations
 
 - Backup covers common desktop `prefs` files and, for the Microsoft Store package `SpotifyAB.SpotifyMusic`, the package-root `LocalState\\Spotify\\prefs` plus direct `Users\\<profile>\\prefs` files when present. It deliberately excludes caches, browser storage, offline media, and other databases.
-- Compatibility inspection detects executable version metadata in common install paths; it does not yet validate or apply UI patches.
+- Compatibility inspection detects desktop executable metadata in common paths and Microsoft Store package metadata through the local Windows Appx cmdlet. Detection does not establish patch compatibility; UI patch validation and application are not implemented.
 - Spotify installation discovery is informational; it does not modify the installation.
 - No signed installer or release package is published yet.
 - CI exercises the scripts using temporary test profiles on GitHub-hosted Windows; this is not a test on your own PC or live Spotify profile.
