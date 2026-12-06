@@ -1,0 +1,169 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Audit','Backup','ListBackups','Restore')]
+    [string]$Mode = 'Audit',
+    [string]$BackupId
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$Root = Join-Path $env:LOCALAPPDATA 'SpotifyX'
+$BackupRoot = Join-Path $Root 'Backups'
+$ReportRoot = Join-Path $Root 'Reports'
+
+function Ensure-Directories {
+    foreach ($path in @($Root, $BackupRoot, $ReportRoot)) {
+        if (-not (Test-Path -LiteralPath $path)) {
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+        }
+    }
+}
+
+function Get-SpotifyLocations {
+    $candidates = @(
+        (Join-Path $env:APPDATA 'Spotify'),
+        (Join-Path $env:LOCALAPPDATA 'Spotify'),
+        (Join-Path $env:LOCALAPPDATA 'Packages')
+    ) | Select-Object -Unique
+
+    $found = foreach ($path in $candidates) {
+        if (Test-Path -LiteralPath $path) {
+            $item = Get-Item -LiteralPath $path
+            [pscustomobject]@{
+                Path = $item.FullName
+                Type = if ($path -like '*\Packages') { 'Package container (not backed up)' } else { 'User data candidate' }
+            }
+        }
+    }
+
+    $installCandidates = @(
+        (Join-Path $env:APPDATA 'Spotify\Spotify.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\Spotify.exe'),
+        (Join-Path $env:ProgramFiles 'WindowsApps')
+    )
+    $installs = foreach ($path in $installCandidates) {
+        if ($path -and (Test-Path -LiteralPath $path)) {
+            [pscustomobject]@{ Path = $path; Exists = $true }
+        }
+    }
+
+    [pscustomobject]@{
+        UserDataCandidates = @($found)
+        InstallCandidates = @($installs)
+    }
+}
+
+function Get-BackupFiles {
+    $paths = @(
+        (Join-Path $env:APPDATA 'Spotify\prefs'),
+        (Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
+    )
+    @($paths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
+}
+
+function Get-Hash([string]$Path) {
+    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Invoke-Audit {
+    Ensure-Directories
+    $locations = Get-SpotifyLocations
+    $report = [pscustomobject]@{
+        Product = 'SpotifyX'
+        GeneratedUtc = [DateTime]::UtcNow.ToString('o')
+        Computer = $env:COMPUTERNAME
+        UserDataCandidates = $locations.UserDataCandidates
+        InstallCandidates = $locations.InstallCandidates
+        BackupableFiles = @(Get-BackupFiles)
+        Notes = @(
+            'Read-only discovery; no Spotify files or registry values were changed.',
+            'No network requests, telemetry, token access, or Defender changes are performed.'
+        )
+    }
+    $file = Join-Path $ReportRoot ("audit-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file -Encoding UTF8
+    $report | Format-List
+    Write-Host "Audit report saved to: $file"
+}
+
+function Invoke-Backup {
+    Ensure-Directories
+    $files = Get-BackupFiles
+    if ($files.Count -eq 0) {
+        Write-Warning 'No supported Spotify prefs file was found. Nothing was backed up.'
+        return
+    }
+
+    $id = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $destination = Join-Path $BackupRoot $id
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    $manifest = [System.Collections.Generic.List[object]]::new()
+
+    foreach ($source in $files) {
+        $label = if ($source -like (Join-Path $env:APPDATA '*')) { 'Roaming' } else { 'Local' }
+        $target = Join-Path $destination "$label-prefs"
+        Copy-Item -LiteralPath $source -Destination $target
+        $manifest.Add([pscustomobject]@{
+            OriginalPath = $source
+            BackupFile = (Split-Path -Leaf $target)
+            SHA256 = Get-Hash $target
+            Length = (Get-Item -LiteralPath $target).Length
+        })
+    }
+
+    [pscustomobject]@{
+        Product = 'SpotifyX'
+        BackupId = $id
+        CreatedUtc = [DateTime]::UtcNow.ToString('o')
+        Files = @($manifest)
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $destination 'manifest.json') -Encoding UTF8
+
+    Write-Host "Backup created: $destination"
+}
+
+function Invoke-ListBackups {
+    Ensure-Directories
+    $items = Get-ChildItem -LiteralPath $BackupRoot -Directory | Sort-Object Name -Descending
+    if (-not $items) {
+        Write-Host 'No SpotifyX backups found.'
+        return
+    }
+    $items | Select-Object Name, FullName, LastWriteTime | Format-Table -AutoSize
+}
+
+function Invoke-Restore {
+    Ensure-Directories
+    if (-not $BackupId -or $BackupId -notmatch '^\d{8}-\d{6}$') {
+        throw 'Specify a valid -BackupId shown by -Mode ListBackups.'
+    }
+    $folder = Join-Path $BackupRoot $BackupId
+    $manifestPath = Join-Path $folder 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Backup manifest not found: $manifestPath" }
+
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    foreach ($entry in $manifest.Files) {
+        $source = Join-Path $folder $entry.BackupFile
+        if (-not (Test-Path -LiteralPath $source)) { throw "Backup file missing: $source" }
+        if ((Get-Hash $source) -ne $entry.SHA256) { throw "Hash mismatch; refusing to restore: $source" }
+
+        $parent = Split-Path -Parent $entry.OriginalPath
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        if (Test-Path -LiteralPath $entry.OriginalPath) {
+            $safetyDir = Join-Path $BackupRoot ("pre-restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            New-Item -ItemType Directory -Path $safetyDir -Force | Out-Null
+            Copy-Item -LiteralPath $entry.OriginalPath -Destination (Join-Path $safetyDir (Split-Path -Leaf $entry.OriginalPath))
+        }
+        Copy-Item -LiteralPath $source -Destination $entry.OriginalPath -Force
+        Write-Host "Restored: $($entry.OriginalPath)"
+    }
+}
+
+switch ($Mode) {
+    'Audit'      { Invoke-Audit }
+    'Backup'     { Invoke-Backup }
+    'ListBackups'{ Invoke-ListBackups }
+    'Restore'    { Invoke-Restore }
+}
