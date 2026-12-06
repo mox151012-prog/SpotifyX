@@ -67,91 +67,14 @@ function Get-BackupFiles {
     # Microsoft Store Spotify: include only the root prefs file and direct
     # profile prefs files. Do not include caches, offline media, or databases.
     $storeRoot = Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalState\Spotify'
-    $storePrefs = Join-Path $storeRoot 'prefs'
-    if (Test-Path -LiteralPath $storePrefs -PathType Leaf) {
-        $entries.Add([pscustomobject]@{Path=$storePrefs;BackupFile='Store-root-prefs'})
-    }
-    $usersRoot = Join-Path $storeRoot 'Users'
-    if (Test-Path -LiteralPath $usersRoot -PathType Container) {
-        foreach ($profile in (Get-ChildItem -LiteralPath $usersRoot -Directory -Force)) {
-            if ($profile.Name -notmatch '^[A-Za-z0-9_-]+-user$') { continue }
-            $profilePrefs = Join-Path $profile.FullName 'prefs'
-            if (Test-Path -LiteralPath $profilePrefs -PathType Leaf) {
-                $entries.Add([pscustomobject]@{Path=$profilePrefs;BackupFile=("Store-user-{0}-prefs" -f $profile.Name)})
-            }
-        }
-    }
-    @($entries | Sort-Object BackupFile -Unique)
-}
-function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
-function Invoke-Audit {
-    Ensure-Directories
-    $locations=Get-SpotifyLocations
-    $report=[pscustomobject]@{Product='SpotifyX';GeneratedUtc=[DateTime]::UtcNow.ToString('o');Computer=$env:COMPUTERNAME;UserDataCandidates=$locations.UserDataCandidates;InstallCandidates=$locations.InstallCandidates;BackupableFiles=@((Get-BackupFiles) | ForEach-Object {$_.Path});Notes=@('Read-only discovery; no Spotify files or registry values were changed.','No network requests, telemetry, token access, or Defender changes are performed.')}
-    $file=Join-Path $ReportRoot ("audit-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file -Encoding UTF8
-    $report | Format-List
-    Write-Host "Audit report saved to: $file"
-}
-function Invoke-Backup {
-    Ensure-Directories
-    $files=Get-BackupFiles
-    if ($files.Count -eq 0) {Write-Warning 'No supported Spotify prefs file was found. Nothing was backed up.';return}
-    $id=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-    $destination=Join-Path $BackupRoot $id
-    $working=Join-Path $BackupRoot (".working-" + [guid]::NewGuid().ToString('N'))
-    if (Test-Path -LiteralPath $destination) {throw "A backup with ID $id already exists. Wait briefly and try again."}
-    New-Item -ItemType Directory -Path $working | Out-Null
-    try {
-        $manifest=[System.Collections.Generic.List[object]]::new()
-        foreach ($fileEntry in $files) {
-            $source = $fileEntry.Path
-            $target=Join-Path $working $fileEntry.BackupFile
-            Copy-Item -LiteralPath $source -Destination $target
-            $sourceInfo=Get-Item -LiteralPath $source
-            $targetInfo=Get-Item -LiteralPath $target
-            $sourceHash=Get-Hash $source
-            $targetHash=Get-Hash $target
-            if ($sourceHash -ne $targetHash -or $sourceInfo.Length -ne $targetInfo.Length) {
-                throw "Backup verification failed for $source. The incomplete backup will be discarded."
-            }
-            $manifest.Add([pscustomobject]@{OriginalPath=$source;BackupFile=$fileEntry.BackupFile;SHA256=$targetHash;Length=$targetInfo.Length})
-        }
-        [pscustomobject]@{Product='SpotifyX';BackupId=$id;CreatedUtc=[DateTime]::UtcNow.ToString('o');Files=@($manifest)} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $working 'manifest.json') -Encoding UTF8
-        if (Test-Path -LiteralPath $destination) {throw "Backup destination already exists: $destination"}
-        Move-Item -LiteralPath $working -Destination $destination
-        Write-Host "Verified backup created: $destination"
-    } catch {
-        if (Test-Path -LiteralPath $working) {Remove-Item -LiteralPath $working -Recurse -Force -ErrorAction SilentlyContinue}
-        throw
-    }
-}
-function Invoke-ListBackups {
-    Ensure-Directories
-    $items=Get-ChildItem -LiteralPath $BackupRoot -Directory | Sort-Object Name -Descending
-    if (-not $items) {Write-Host 'No SpotifyX backups found.';return}
-    $items | Select-Object Name,FullName,LastWriteTime | Format-Table -AutoSize
-}
-function Invoke-Restore {
-    Ensure-Directories
-    if (-not $BackupId -or $BackupId -notmatch '^\d{8}-\d{6}-\d{3}$') {throw 'Specify a valid -BackupId shown by -Mode ListBackups.'}
-    $folder=Join-Path $BackupRoot $BackupId
-    $manifestPath=Join-Path $folder 'manifest.json'
-    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {throw "Backup manifest not found: $manifestPath"}
-    $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    if ($manifest.Product -ne 'SpotifyX' -or $manifest.BackupId -ne $BackupId) {throw 'Backup manifest identity does not match the selected backup.'}
-    $entries=@($manifest.Files)
-    if ($entries.Count -lt 1 -or $entries.Count -gt 32) {throw 'Backup manifest must contain between one and 32 supported preference files.'}
-    $allowedMap=@{
-        'Roaming-prefs'=(Join-Path $env:APPDATA 'Spotify\prefs')
-        'Local-prefs'=(Join-Path $env:LOCALAPPDATA 'Spotify\prefs')
-    }
-    $storeRoot = Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalState\Spotify'
     $allowedMap['Store-root-prefs'] = Join-Path $storeRoot 'prefs'
     $usersRoot = Join-Path $storeRoot 'Users'
     if (Test-Path -LiteralPath $usersRoot -PathType Container) {
         foreach ($profile in (Get-ChildItem -LiteralPath $usersRoot -Directory -Force)) {
-            if ($profile.Name -notmatch '^[A-Za-z0-9_-]+-user
+            if ($profile.Name -notmatch '^[A-Za-z0-9_-]+-user$') { continue }
+            $allowedMap[("Store-user-{0}-prefs" -f $profile.Name)] = Join-Path $profile.FullName 'prefs'
+        }
+    }
     $validated=[System.Collections.Generic.List[object]]::new()
     $seen=@{}
     foreach ($entry in $entries) {
