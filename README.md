@@ -9,8 +9,9 @@ A cautious, inspectable Windows companion for auditing and backing up local Spot
 - No Microsoft Defender exclusions or administrator elevation.
 - No telemetry, analytics, token capture, or network reporting.
 - No remote script downloads or dynamic remote execution.
-- Backups are local; restore verifies SHA-256 before writing.
-- Restore creates a safety copy of any existing destination file.
+- Backups are built in a temporary folder, verified against the source, then moved into the completed-backup list.
+- Restore stages and verifies every payload beside its destination before replacing live preferences.
+- Restore creates verified safety copies of existing destination files and attempts rollback if a later replacement fails.
 - No Spotify executable/binary modification or signature removal.
 
 ## Requirements
@@ -54,7 +55,7 @@ Restore a backup (close Spotify first):
 .\SpotifyX.ps1 -Mode Restore -BackupId 20261206-120000-123
 ```
 
-Use the actual ID shown by `ListBackups`. Restore checks each backup file against its SHA-256 value in the local manifest and makes a safety copy of the current destination before replacing it. This detects payload corruption relative to that manifest; it is not a digital signature or protection against someone who can alter both the payload and manifest.
+Use the actual ID shown by `ListBackups`. Restore checks each backup file against its SHA-256 value in the local manifest, stages and re-verifies all payloads, and makes verified safety copies of existing destinations before replacing them. If a later replacement fails, SpotifyX attempts to roll back files already replaced. This is best-effort recovery, not a fully atomic transaction: power loss, disk failure, permissions changes, or a failed rollback can still require manual recovery. Keep Spotify closed during restore. The hash detects payload corruption relative to the local manifest; it is not a digital signature or protection against someone who can alter both the payload and manifest.
 
 Optional per-user installation:
 
@@ -94,6 +95,7 @@ This is a simple pattern check, not a substitute for a full security review or r
 - Compatibility inspection detects executable version metadata in common install paths; it does not yet validate or apply UI patches.
 - Spotify installation discovery is informational; it does not modify the installation.
 - No signed installer or release package is published yet.
-- The scripts have not yet been runtime-tested on your PC. Review before running.
+- CI exercises the scripts using temporary test profiles on GitHub-hosted Windows; this is not a test on your own PC or live Spotify profile.
+- The installer writes only to the current user's Programs folder. The uninstaller preserves reports and backups unless `-RemoveLocalBackups` is explicitly supplied.
 
 SpotifyX is an independent community project and is not affiliated with Spotify AB. Spotify is a trademark of its respective owner.
