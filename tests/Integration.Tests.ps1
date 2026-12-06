@@ -55,6 +55,9 @@ try {
     if ((Get-Content -LiteralPath $localPrefs -Raw) -ne 'local-changed') {
         throw 'Tampered restore changed the live local preferences.'
     }
+    if ((Get-Content -LiteralPath $roamingPrefs -Raw) -ne 'roaming-changed') {
+        throw 'Tampered restore partially changed the live roaming preferences.'
+    }
     Set-Content -LiteralPath $localBackupFile -Value $goodBackupPayload -NoNewline
 
     # A modified manifest must not redirect restore outside supported prefs paths.
