@@ -73,7 +73,19 @@ try {
     if ((Get-Content -LiteralPath $localPrefs -Raw) -ne 'local-original') { throw 'Local preferences were not restored.' }
     if ((Get-Content -LiteralPath $roamingPrefs -Raw) -ne 'roaming-original') { throw 'Roaming preferences were not restored.' }
 
-    Write-Host 'Windows integration checks passed: parse, audit, compatibility, read-only hashes, backup ID, restore, tamper rejection, and path traversal rejection.'
+    # Exercise per-user install/uninstall only inside the isolated temporary profile.
+    & (Join-Path $repoRoot 'Install.ps1') | Out-Null
+    $installedScript = Join-Path $env:LOCALAPPDATA 'Programs\\SpotifyX\\SpotifyX.ps1'
+    if (-not (Test-Path -LiteralPath $installedScript -PathType Leaf)) { throw 'Installer did not place SpotifyX.ps1 in the per-user program folder.' }
+    & (Join-Path $repoRoot 'Uninstall.ps1') | Out-Null
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\\SpotifyX')) { throw 'Uninstaller did not remove the program folder.' }
+    if (-not (Test-Path -LiteralPath $backup.FullName)) { throw 'Default uninstall unexpectedly removed local backups.' }
+
+    & (Join-Path $repoRoot 'Install.ps1') | Out-Null
+    & (Join-Path $repoRoot 'Uninstall.ps1') -RemoveLocalBackups | Out-Null
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'SpotifyX')) { throw 'Explicit data removal did not remove SpotifyX local data.' }
+
+    Write-Host 'Windows integration checks passed: parse, audit, compatibility, read-only hashes, verified backup, restore, tamper rejection, path rejection, install, uninstall, and backup preservation/removal.'
 }
 finally {
     $env:LOCALAPPDATA = $originalLocal
