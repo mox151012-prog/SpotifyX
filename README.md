@@ -9,7 +9,7 @@ A cautious, inspectable Windows companion for auditing and backing up local Spot
 - No Microsoft Defender exclusions or administrator elevation.
 - No telemetry, analytics, token capture, or network reporting.
 - No remote script downloads or dynamic remote execution.
-- Backups are built in a temporary folder, verified against the source, then moved into the completed-backup list.
+- Backups are built in a temporary folder, verified against the source, then moved into the completed-backup list. The manifest records the original path and a distinct payload name for each supported preference file.
 - Restore stages and verifies every payload beside its destination before replacing live preferences.
 - Restore creates verified safety copies of existing destination files and attempts rollback if a later replacement fails.
 - No Spotify executable/binary modification or signature removal.
@@ -91,7 +91,7 @@ This is a simple pattern check, not a substitute for a full security review or r
 
 ## Limitations
 
-- Backup currently covers only common `prefs` files when present.
+- Backup covers common desktop `prefs` files and, for the Microsoft Store package `SpotifyAB.SpotifyMusic`, the package-root `LocalState\\Spotify\\prefs` plus direct `Users\\<profile>\\prefs` files when present. It deliberately excludes caches, browser storage, offline media, and other databases.
 - Compatibility inspection detects executable version metadata in common install paths; it does not yet validate or apply UI patches.
 - Spotify installation discovery is informational; it does not modify the installation.
 - No signed installer or release package is published yet.
