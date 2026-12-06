@@ -37,6 +37,46 @@ try {
 
     Set-Content -LiteralPath $localPrefs -Value 'local-changed' -NoNewline
     Set-Content -LiteralPath $roamingPrefs -Value 'roaming-changed' -NoNewline
+
+    # A modified backup payload must be rejected without touching live preferences.
+    $manifestPath = Join-Path $backup.FullName 'manifest.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $localEntry = $manifest.Files | Where-Object { $_.BackupFile -eq 'Local-prefs' } | Select-Object -First 1
+    $localBackupFile = Join-Path $backup.FullName 'Local-prefs'
+    $goodBackupPayload = Get-Content -LiteralPath $localBackupFile -Raw
+    Set-Content -LiteralPath $localBackupFile -Value 'tampered-payload' -NoNewline
+    $tamperRejected = $false
+    try {
+        & $scriptPath -Mode Restore -BackupId $backup.Name
+    } catch {
+        $tamperRejected = $true
+    }
+    if (-not $tamperRejected) { throw 'Restore accepted a tampered backup payload.' }
+    if ((Get-Content -LiteralPath $localPrefs -Raw) -ne 'local-changed') {
+        throw 'Tampered restore changed the live local preferences.'
+    }
+    Set-Content -LiteralPath $localBackupFile -Value $goodBackupPayload -NoNewline
+
+    # A modified manifest must not redirect restore outside supported prefs paths.
+    $sentinel = Join-Path $temp 'must-not-be-overwritten.txt'
+    Set-Content -LiteralPath $sentinel -Value 'sentinel-original' -NoNewline
+    $manifest.Files[0].OriginalPath = $sentinel
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $pathRejected = $false
+    try {
+        & $scriptPath -Mode Restore -BackupId $backup.Name
+    } catch {
+        $pathRejected = $true
+    }
+    if (-not $pathRejected) { throw 'Restore accepted an unsupported manifest destination.' }
+    if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'sentinel-original') {
+        throw 'Malicious manifest changed the sentinel file.'
+    }
+
+    # Restore the original manifest and verify the normal restore path.
+    $manifest.Files[0].OriginalPath = if ($manifest.Files[0].BackupFile -eq 'Local-prefs') { $localPrefs } else { $roamingPrefs }
+    $manifest.Files[1].OriginalPath = if ($manifest.Files[1].BackupFile -eq 'Local-prefs') { $localPrefs } else { $roamingPrefs }
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
     & $scriptPath -Mode Restore -BackupId $backup.Name | Out-Null
 
     if ((Get-Content -LiteralPath $localPrefs -Raw) -ne 'local-original') {
@@ -46,7 +86,7 @@ try {
         throw 'Roaming preferences were not restored.'
     }
 
-    Write-Host 'Windows integration checks passed: parse, audit, backup, restore.'
+    Write-Host 'Windows integration checks passed: parse, audit, backup, restore, tamper rejection, path traversal rejection.'
 }
 finally {
     $env:LOCALAPPDATA = $originalLocal
